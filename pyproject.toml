@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glm-product"
+version = "0.1.0"
+description = "GLM product telemetry analysis with baseline challenge and validation"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Kyle Jones"}]
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pyarrow>=15.0",
+    "scikit-learn>=1.4",
+    "pyyaml>=6.0",
+    "duckdb>=1.0",
+    "pydantic>=2.0",
+    "statsmodels>=0.14",
+]
+
+[project.optional-dependencies]
+serve = ["fastapi>=0.110", "uvicorn>=0.27"]
+dev = ["pytest>=8.0", "fastapi>=0.110", "uvicorn>=0.27"]
+
+[project.scripts]
+glm-product = "glm_product.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]

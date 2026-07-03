@@ -1,0 +1,58 @@
+analysis_name: archive_glm
+
+input:
+  events_path: retailrocket/events.csv
+  max_rows: null
+
+columns:
+  visitor_id: visitorid
+  event_time: timestamp
+  event_type: event
+  item_id: itemid
+  category_id: categoryid
+
+windows:
+  prediction_window:
+    type: first_n_events
+    n_events: 5
+  outcome_window:
+    days: 30
+
+models:
+  conversion:
+    outcome: converted_future
+    family: logistic
+  activation:
+    outcome: activated_future
+    family: logistic
+  sessions:
+    outcome: future_sessions
+    family: poisson
+  category_switches:
+    outcome: future_category_switches
+    family: negative_binomial
+  return_gap:
+    outcome: future_mean_return_gap_hrs
+    family: gamma
+
+validation:
+  mode: full
+  chronological_split:
+    train_pct: 0.60
+    validation_pct: 0.20
+    test_pct: 0.20
+  cross_validation:
+    folds: 20
+    stratify_binary: true
+  segment_holdout:
+    enabled: true
+    top_categories: 10
+  random_seed: 7
+
+output:
+  directory: outputs/runs
+  write_json: true
+  write_markdown: true
+  write_csv: true
+  report_format: markdown
+  legacy_outputs: false
