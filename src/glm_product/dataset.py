@@ -170,7 +170,7 @@ def build_predictive_cohort_from_config(config: GlmProductConfig) -> pd.DataFram
     )
 
 
-def _build_cohort_from_events(
+def _build_cohort_from_events_python(
     events: pd.DataFrame,
     *,
     window_days: int,
@@ -178,7 +178,7 @@ def _build_cohort_from_events(
     first_n_events: int,
     min_events: int,
 ) -> pd.DataFrame:
-    """Build per-visitor rows with strict prediction/outcome window separation."""
+    """Pure-Python reference cohort builder (slow on million-visitor corpora)."""
     events = events.sort_values(["visitorid", "timestamp"])
     first_ts = events.groupby("visitorid")["timestamp"].transform("min")
     events["days_since_first"] = (events["timestamp"] - first_ts) / (1000 * 60 * 60 * 24)
@@ -217,6 +217,37 @@ def _build_cohort_from_events(
     cohort = pd.DataFrame(rows)
     cohort = cohort[cohort[f"{PREDICTOR_PREFIX}n_events"] >= min_events].reset_index(drop=True)
     return cohort
+
+
+def _build_cohort_from_events(
+    events: pd.DataFrame,
+    *,
+    window_days: int,
+    prediction_mode: PredictionWindowMode,
+    first_n_events: int,
+    min_events: int,
+) -> pd.DataFrame:
+    """Build per-visitor rows with strict prediction/outcome window separation.
+
+    Uses the Rust hot path when ``glm_product_cohort`` is installed.
+    """
+    from glm_product.cohort_rust import build_cohort_rust, rust_available
+
+    if rust_available():
+        return build_cohort_rust(
+            events,
+            window_days=window_days,
+            prediction_mode=prediction_mode,
+            first_n_events=first_n_events,
+            min_events=min_events,
+        )
+    return _build_cohort_from_events_python(
+        events,
+        window_days=window_days,
+        prediction_mode=prediction_mode,
+        first_n_events=first_n_events,
+        min_events=min_events,
+    )
 
 
 def build_predictive_cohort(

@@ -1,6 +1,6 @@
 # A Product Model Earns Trust Only When It Beats the Simplest Useful Rule
 
-*A worked example with real e-commerce telemetry, GLMs, future outcomes, and baseline tests.*
+*A full-corpus e-commerce example with GLMs, future outcomes, and baseline gates.*
 
 ---
 
@@ -8,201 +8,133 @@
 
 Product teams often fit models before they define the decision. They ask whether a model performs well. They rarely ask whether it beats the simple rule a product team would already use without a model.
 
-A logistic regression on conversion can look impressive in a deck. Then someone asks: *Does this beat “predict the category average”? Does it beat “heavy browsers convert more”?*
+A logistic regression on conversion can look impressive in a deck. Then someone asks: *Does this beat “heavy browsers convert more”?*
 
 Often it does not.
 
 **A product model earns trust only when it beats the simplest useful product rule on future behavior.**
 
-This article walks through one real run on the Retailrocket e-commerce archive and reports what happened — not what might happen under better features or a bigger sample.
+This article reports one full-corpus run on Retailrocket, built to see which models survive contact with future behavior and simple product baselines. The headline is not that GLMs help product analytics. The headline is narrower:
+
+**Only one model survived the product test.**
 
 ---
 
-## 2. Real telemetry
+## 2. The run
 
-The Retailrocket archive records product views, add-to-cart events, transactions, category changes, sessions, and return timing. The full corpus covers **1.4 million visitors** and **2.7 million events**.
-
-The product question:
-
-**Given what the product knows early, can it predict what the visitor will do next?**
-
-### Run used for the results below
+Retailrocket records views, add-to-cart events, transactions, sessions, and return timing.
 
 | Setting | Value |
 |---|---|
-| Raw events ingested | 200,000 |
-| Visitors in cohort | 108,499 |
+| Visitors in cohort | 1,407,580 |
 | Prediction window | First 5 events per visitor |
-| Outcome window | Events after the prediction cutoff through day 30 |
-| Primary test | Chronological holdout — final 21,700 visitors by `first_seen` |
-| Stability check | 20-fold CV on train + validation |
-| Segment check | Leave-one-top-category-out holdouts |
+| Outcome window | Later events through day 30 |
+| Chronological split | 844,548 train / 281,516 validation / 281,516 test |
+| Primary test | Final 20% of visitors by first-seen time |
 
-Results in this article come from that single validation run. A full-corpus rerun may shift point estimates; the method and gates stay the same.
+Predictors come only from the first five events. Outcomes come only from later behavior. A per-visitor timestamp check confirms no leakage. No visitor sits in both train and test within a split.
 
 ---
 
-## 3. Outcome shape
+## 3. Why the full corpus matters
 
-Different behaviors need different model families.
+Small samples can make product analytics feel cleaner than it is. They also make weak models easier to believe.
 
-| Product question | Outcome | Shape | GLM family |
+This run used the full Retailrocket visitor corpus: 1.4 million visitors, scored from early behavior against future outcomes. That scale changed the nature of the test. The goal was not to find a model that looked good on a convenient slice. The goal was to let the data reject weak candidates.
+
+That matters for product development. A team does not need more impressive coefficients. It needs fewer false starts. Full-corpus analytics makes the test harsher. Fast analytics makes the loop practical.
+
+The result was useful because it was selective. One model survived. Four did not.
+
+---
+
+## 4. Five behaviors, five model families
+
+| Product question | Outcome | Shape | GLM |
 |---|---|---|---|
-| Will they buy later? | Future conversion | Binary | Logistic |
 | Will they add to cart later? | Future cart activation | Binary | Logistic |
+| Will they buy later? | Future conversion | Binary | Logistic |
 | How many future sessions? | Future session count | Count | Poisson |
-| How much category switching? | Future category switches | Overdispersed count | Negative binomial |
+| How much category switching? | Future category switches | Count | Negative binomial / Poisson |
 | How long between returns? | Future return gap | Positive, skewed | Gamma |
 
-On the full Retailrocket cohort, session counts are close to equi-dispersed (variance ≈ mean). Category switches are wildly overdispersed (variance / mean ≈ 93). Return gaps are positive and heavy-tailed (variance / mean ≈ 150).
-
-Conversion was a probability. Sessions were counts. Category switches were overdispersed counts. Return gaps were positive and skewed. The model had to fit the behavior before any product claim.
-
-### Why conversion rates look different across runs
-
-Future conversion is rare, and the rate moves with how you define “early.”
-
-On this run:
-
-- **Cohort-wide** future conversion (first 5 events → day 30 outcome): **0.34%**
-- **Chronological test fold** only: **0.14%** (about 1 purchase per 700 visitors)
-
-Other analyses on the same archive using a **first-24-hour** prediction window have reported cohort rates near **0.11%**. Tighter or looser early windows change the denominator and the base rate. Under every definition we tested, future purchase stays sparse enough that ranking can be useful while automated intervention is not.
+Each model had to beat the best simple operational baseline on locked gate metrics — not beat a weak baseline, and not win on a vanity metric alone.
 
 ---
 
-## 4. Leakage-safe design
+## 5. The answer
 
-Predictors come only from the prediction window. Outcomes come only from later behavior. A per-visitor timestamp audit checks that the last prediction event strictly precedes the first outcome event. No visitor appears in both train and test within a split.
+| Outcome | Status | Best baseline | GLM result | Product interpretation |
+|---|---|---|---|---|
+| Cart activation | **Product useful** | Browse-depth bucket rate | PR-AUC 0.070 vs 0.043; lift@10% 8.90× vs 8.88× | Early browsing can help target cart nudges |
+| Purchase conversion | Not useful | Browse-depth bucket rate | Wins lift@5%; loses PR-AUC and lift@10% | Does not beat the simple rule for deployment |
+| Future sessions | Not useful | Browse-depth bucket mean | Better MAE/RMSE; worse mean deviance | Average error improved; distribution gate failed |
+| Category switching | **Invalid in this run** | — | Degenerate all-zero outcome | No product conclusion; category join missing |
+| Return gap | Not useful | Browse-depth median gap | Loses on MAE (20.2 vs 10.6 hours) | Median timing rule still wins |
 
-That design forces the question a live product must answer: *What can we infer from partial information about what happens next?*
-
----
-
-## 5. Model family choice
-
-**Logistic** for future conversion and cart activation.
-
-**Poisson** for future session counts when variance is near the mean.
-
-**Negative binomial** for category switches when variance exceeds the mean by an order of magnitude.
-
-**Gamma (log link)** for positive, skewed return gaps.
-
-On early browsing signals, return visitors and broader item exploration associate with later purchase. Weekend-first traffic associates with lower later conversion. Those patterns are interpretable as odds ratios — but interpretation comes after out-of-sample validation, not instead of it.
+Cart activation is the only deployable candidate. The rest were rejected — or, for category switching, exposed as unpublishable.
 
 ---
 
-## 6. Validation
+## 6. The centerpiece: cart activation
 
-**Chronological holdout** is the primary test. Visitors are ordered by first seen. The earliest 60% train, the next 20% tune and support stability checks, the final 20% test. No random shuffle.
+**Best simple rule:** browse-depth bucket base rate.
 
-**Twenty-fold cross-validation** on train + validation estimates coefficient and metric stability. Binary outcomes use stratified folds.
+| Metric | GLM | Browse-depth baseline |
+|---|---:|---:|
+| PR-AUC | 0.070 | 0.043 |
+| Lift at 10% | 8.90× | 8.88× |
+| Brier score | 0.00447 | 0.00452 |
 
-**Segment holdout** trains on all visitors except one top category, then tests on that category. Navigation and intent differ by category; a model that only works on the head category is not ready for broad deployment.
+Early log views associate with later cart activity at an odds ratio near **67×**. Log items associate near **3×**.
 
----
+The honest claim is not that the model transformed the action rule:
 
-## 7. Baseline challenge
+**The model improved ranking quality, but the top-decile action rule was already strong.**
 
-Every GLM is compared to simple rules a product team might use without a model. Baselines are fit on the train split and scored on the chronological test split only.
+Lift at 10% barely moved. PR-AUC moved clearly. That is the nuance a product team needs: better ranking for prioritization, not a revolution in who sits in the top decile.
 
-**Binary outcomes:** global base rate, category base rate, return-visitor base rate, browse-depth bucket base rate.
-
-**Count outcomes:** train mean, category mean, browse-depth bucket mean.
-
-**Return gap:** train median, category median, browse-depth bucket median.
-
-The best baseline on the test set wins per outcome. The GLM is judged against that winner — not the weakest alternative.
-
-For logistic models we compare AUC, PR-AUC, log loss, Brier score, lift at 5/10/20%, top-decile capture, and calibration by decile. For count and Gamma models we compare mean deviance, MAE, RMSE, and decile calibration.
+**What to do differently:** Test cart nudges, comparison tools, or guided discovery on high-score visitors — against the browse-depth rule, not against random assignment alone.
 
 ---
 
-## 8. Product usefulness gates
+## 7. The counterexamples
 
-A model is useful for product action only if it beats the best simple rule on predefined gate metrics.
+### Purchase conversion — not useful
 
-| Outcome | Gate |
-|---|---|
-| Cart activation | Beat best baseline on PR-AUC, Brier score, and lift at 10% |
-| Purchase conversion | Beat best baseline on PR-AUC and lift at 10%; if test base rate &lt; 0.25%, mark **directional** (ranking/research, not automation) |
-| Session count & category switches | Beat best baseline on mean deviance and MAE |
-| Return gap | Beat best baseline on mean deviance and MAE |
+Test-fold future conversion was about **0.27%** (cohort-wide about **0.33%**) under first-5-events → day-30. The GLM won lift at 5% and lost PR-AUC and lift at 10% to the browse-depth bucket baseline.
 
-High AUC on a rare outcome can mislead. PR-AUC, lift, and the baseline challenge sit in front of any product decision.
+**A high-signal model can still fail the deployment gate.**
 
----
+Coefficients looked interesting. The simple browse-depth rule still owned the contact-rate metrics that matter for offers. Use any residual signal for research ranking only — not automated conversion interventions.
 
-## 9. Results
+### Future sessions — not useful
 
-### Summary table
-
-| Outcome | Shape | GLM family | Best simple baseline | GLM won gates? | Status | Product action |
-|---|---|---|---|:---:|---|---|
-| Cart activation | Binary | Logistic | Browse-depth bucket rate | **No** | Not useful | Do not automate cart nudges from this model yet |
-| Purchase conversion | Binary | Logistic | Browse-depth bucket rate | **No** | Directional | Use for ranking and research only |
-| Future sessions | Count | Poisson | Train mean count | **Yes** | Product useful | Target engagement campaigns by predicted session volume |
-| Category switching | Overdispersed count | Negative binomial | Train mean switch count | **Yes** | Product useful | Test cross-category navigation on high-switch scores |
-| Return gap | Positive skewed | Gamma | Train median gap | **No** | Not useful | Keep fixed cadence reminders; revisit features |
-
-### Cart activation — not useful
-
-**Best baseline:** browse-depth bucket base rate.
-
-The GLM improved PR-AUC (0.085 vs 0.040, more than double the baseline) but **lost on Brier score and lift at 10%** (9.2× vs the baseline’s 10.0× on the test fold).
-
-**What a product team should do differently:** Treat early browse depth as a strong heuristic — it already captures most of the lift a simple team would use. Do not ship GLM-driven cart nudges from this feature set. Revisit the prediction window or add richer early signals, then rerun the baseline challenge.
-
-**Test that would prove action:** A/B cart nudges on GLM high scores *after* the model clears all three gates.
-
-### Purchase conversion — directional
-
-**Best baseline:** browse-depth bucket base rate.
-
-Test-fold base rate: **0.14%**. The GLM beat the baseline on PR-AUC (0.023 vs 0.014) but **missed lift at 10%** (8.7× vs 10.0×). Status is **directional**, not product useful for automation.
-
-**What a product team should do differently:** Use scores to prioritize analyst review or holdout research cohorts — not checkout offers at scale. The signal may rank intent; the event is too sparse on this sample for broad claims.
-
-**Test that would prove action:** Larger corpus with lift@10% and calibration review before any automated offer.
-
-### Future sessions — product useful
-
-**Best baseline:** train mean session count.
-
-The GLM beat the baseline on mean deviance (0.142 vs 0.315) and MAE (0.070 vs 0.129) — roughly **45–55% better** on the test fold.
-
-**What a product team should do differently:** Shift from “everyone gets the same re-engagement email” to volume-tiered campaigns keyed on predicted future sessions. Low predicted volume may need activation; high predicted volume may need depth, not frequency.
-
-**Test that would prove action:** Engagement prompts on visitors scored above the GLM threshold vs category mean.
-
-### Category switching — product useful
-
-**Best baseline:** train mean switch count.
-
-The GLM beat the baseline on mean deviance (0.084 vs 0.172) and MAE (0.037 vs 0.069) — roughly **47–51% better**.
-
-**What a product team should do differently:** Invest in cross-category paths and comparison UX for visitors scored as high switchers. The pattern is bursty (negative binomial beats Poisson); navigation friction is real, not Poisson-tidy.
-
-**Test that would prove action:** Cross-category recommendation modules on high predicted-switch visitors.
+The GLM beat the browse-depth mean on MAE and RMSE and lost on mean deviance. Better average error was not enough. The distribution-sensitive gate blocked deployment for session targeting.
 
 ### Return gap — not useful
 
-**Best baseline:** train median return gap.
+The GLM lost on MAE to a browse-depth median gap rule (**20.2 vs 10.6 hours**). Revisit timing stays with a simple median cadence for now. Baseline deviance in this run also looks suspicious and should be audited before anyone trusts a timing model from this target definition.
 
-The GLM **did not** beat the median shortcut on MAE (4.69 hours vs 1.12 hours for the baseline on the test fold). Status: not useful for timing decisions.
+### Category switching — invalid in this run
 
-**What a product team should do differently:** Keep fixed-delay reminders or category-level median cadence. Do not personalize timing from this GLM until it clears deviance and MAE gates.
-
-**Test that would prove action:** Timed reminders on long-gap predictions only after a winning rerun.
+The outcome collapsed to all zeros. The run never joined item-category properties, and the raw event file has no category field. That is a data-preparation gap, not a product finding. No navigation recommendation should be drawn until the join is fixed and the baseline challenge is rerun.
 
 ---
 
-## 10. Conclusion
+## 8. The surprising result: most models failed
 
-The GLM did not matter because it was advanced. It mattered because it respected the shape of the behavior — then had to beat the simplest useful product rule.
+Without the baseline challenge, several fits looked statistically interesting: large odds ratios, tidy families, out-of-sample AUC that photographs well.
 
-On this Retailrocket run, two count outcomes cleared the bar. Two binary outcomes did not, despite visible association in the coefficients. Return gap lost to a median shortcut. That is the point of the baseline challenge: it turns a modeling exercise into a product decision.
+With the baseline challenge, only cart activation earned product-useful status. Purchase failed. Sessions failed. Return gap failed. Category switching could not even be scored as a valid outcome.
+
+That is the point. A product model does not earn trust because it fits a GLM family. It earns trust because it beats the simple rule on future behavior — and the method should kill weak or broken candidates before they become interventions.
+
+---
+
+## 9. Conclusion
+
+The worked example produced **one** deployable candidate: cart activation. It also rejected four tempting candidates. That is a feature, not a failure. Product analytics should kill weak models before they become product interventions.
 
 **A product model earns trust only when it beats the simplest useful product rule on future behavior.**
 

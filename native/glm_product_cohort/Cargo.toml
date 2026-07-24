@@ -1,0 +1,19 @@
+[package]
+name = "glm_product_cohort"
+version = "0.1.0"
+edition = "2021"
+description = "Rust hot path for GLM product event enrichment and cohort building"
+
+[lib]
+name = "glm_product_cohort"
+crate-type = ["cdylib"]
+
+[dependencies]
+numpy = "0.22"
+pyo3 = { version = "0.22", features = ["extension-module"] }
+rustc-hash = "2.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3

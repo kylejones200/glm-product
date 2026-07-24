@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 serve = ["fastapi>=0.110", "uvicorn>=0.27"]
 dev = ["pytest>=8.0", "fastapi>=0.110", "uvicorn>=0.27"]
+native = ["glm-product-cohort>=0.1.0"]
 
 [project.scripts]
 glm-product = "glm_product.cli:main"
